@@ -70,11 +70,10 @@ crash_*.txt
 core
 !core/
 
-# Game artwork and profile icons stay local
+# Game profile artwork and icons stay local
 games/*/icon.jpg
 games/*/icon.jpeg
 games/*/icon.png
 games/*/icon.webp
 games/*/icon-source.*
-portable/assets/icon.jpg
 portable/payload/

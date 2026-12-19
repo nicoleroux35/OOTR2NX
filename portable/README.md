@@ -7,7 +7,7 @@
 > `OOTR2NX/` together with `payload/` (bundled Python, tools, prebuilt runtime
 > and an embedded copy of this repository). The app expects that payload at
 > runtime; see [`DEVELOPER.md`](DEVELOPER.md). Runtime payloads, generated
-> NSPs/packs, user icons and local `.env`/`local.ini` are never committed.
+> NSPs/packs, local profile icons and local `.env`/`local.ini` are never committed. The portable app icon `assets/icon.jpg` is part of the source tree.
 
 You only provide:
 1. your **`.nup`** file (your own dump);

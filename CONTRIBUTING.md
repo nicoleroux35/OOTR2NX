@@ -11,7 +11,7 @@ Thanks for improving **OOTR2NX** / the Ounce2NX Zelda fork.
   - `.env`, `private/`, `external/`, `build/`, `app/build/`;
   - `games/*/local.ini`, `copied.json`, profile icons/game artwork;
   - `*.nsp`, `*.nro`, `*.nso`, `*.npdm`, `*.nup`, `*.keys`, `*.log`, dumps;
-  - `portable/payload/`, `portable/assets/icon.jpg`, `portable/__pycache__/`.
+  - `portable/payload/`, `portable/__pycache__/`.
   The repository `.gitignore` and `scripts/check-public-tree.sh` enforce this.
 - Keep the software, source comments/logs and documentation in English.
 - Keep code style consistent with surrounding files (C11 for runtime,

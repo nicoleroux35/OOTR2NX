@@ -17,7 +17,7 @@ This project never needs and must never contain:
 - generated title files (`.nsp`, `.nro`, `.nso`, `.npdm`), shader packs,
   movie packs, RomFS images, `memory-pack.bin` or game logs;
 - personal configuration/local paths (`.env`, `local.ini`, `copied.json`),
-  game artwork/icons or save files.
+  game profile artwork/icons or save files.
 
 The `.gitignore` blocks the common paths and `scripts/check-public-tree.sh`
 rejects tracked game files, keys, art and private/local paths before pushing.

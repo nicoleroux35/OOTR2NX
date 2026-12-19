@@ -44,7 +44,7 @@ with developer documentation in [`portable/DEVELOPER.md`](portable/DEVELOPER.md)
 
 **Never share generated game data, keys or dumps.** The public repository
 intentionally contains no game files, keys, NSPs, shader/movie packs, RomFS
-images, user icons or local configuration. See
+images, local profile icons or local configuration. See
 [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Games (work in progress)
