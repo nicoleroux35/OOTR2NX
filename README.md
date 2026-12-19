@@ -41,6 +41,20 @@ GitHub strips HTML5 `<video>` tags from Markdown, so the player is hosted on the
 dedicated [demo page](https://nicoleroux35.github.io/OOTR2NX/demo.html) served
 from `docs/` (source in [`docs/demo.html`](docs/demo.html)).
 
+## Downloads
+
+Ready-to-use portable bundles are attached to the [latest release](https://github.com/nicoleroux35/OOTR2NX/releases/latest):
+
+| Platform | Asset | Size | Notes |
+|---|---|---|---|
+| Windows x64 | [`OOTR2NX-Portable-Windows-v1.0.0.zip`](https://github.com/nicoleroux35/OOTR2NX/releases/download/v1.0.0/OOTR2NX-Portable-Windows-v1.0.0.zip) | 208.6 MiB | Bundled Python, tools and runtime; extract and run `OOTR2NX\OOTR2NX.bat` |
+| Linux x64 | [`OOTR2NX-Portable-Linux-v1.0.0.tar.gz`](https://github.com/nicoleroux35/OOTR2NX/releases/download/v1.0.0/OOTR2NX-Portable-Linux-v1.0.0.tar.gz) | 47.0 MiB | System Python 3, libzstd and Mesa EGL; extract and run `bash OOTR2NX/OOTR2NX.sh` |
+| Checksums | [`SHA256SUMS.txt`](https://github.com/nicoleroux35/OOTR2NX/releases/download/v1.0.0/SHA256SUMS.txt) | 205 B | SHA-256 checksums of both archives |
+
+Each archive embeds a clean copy of this repository and a `LICENSES/` folder with
+third-party notices and source pointers. No game files, keys, dumps, NSPs, packs
+or generated outputs are included.
+
 ## Highlights
 
 - **Portable all-in-one assistant** (`portable/o2n_auto.py`): Windows and Linux
