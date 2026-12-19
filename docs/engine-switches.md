@@ -1,0 +1,151 @@
+# Engine switches
+
+Keys that change how the runtime drives the GPU and the memory, for one
+game. They go into the game's profile ([profile.md](profile.md)), and from
+there to `game.ini` on the console. A value the runtime does not know stops
+the boot with the line's number.
+
+The first value in each list is the default. A game that needs none of these
+has none in its profile. `alternate` switches with every frame pacing
+summary in the log (600 frames), to measure both ways in one run.
+
+The code's own notes are in `include/o2n/config.h`. "EVT" numbers are Zelda's
+test builds ([PROGRESS.md](../games/oot-test/PROGRESS.md)).
+
+## Memory
+
+| Key | Values | What it does |
+|---|---|---|
+| `memory` | `lazy`, `real` | `lazy`: the game sees a large heap, mapped in chunks as it touches them. `lazy_heap_mib` sets its size (512 to 30720) and `lazy_chunk_kib` the chunk (4 to 2048, a power of two). `real`: it gets as much memory as is free. |
+| `memory_pack` | `off`, `on`, `own` | Whether memory left alone for a while is packed (LZ4) when the process runs short. `own` packs only what the game maps itself, never the lazy heap. With this or any other `memory_pack*` key or `memory_oom_wait`, the RAM compression setting is off for the run, and so are the heap's code-memory aliases and the pinned-fault helper threads (their maps would undo the packing's). Without any of them, packing is off. |
+| `lazy_alias` | `on`, `off` | Whether lazy heap chunks may be mapped as code-memory aliases (`heapalias.c`). Off disables that optimization. |
+| `ram_compression` | `off`, `on` | Default for the settings app's RAM compression choice. With `on`, cold heap memory may be compressed when memory runs short (`zram.c`); separate from LZ4 packing. |
+| `zram_pools` | `on`, `off` | RAM compression may take memory of NVN pools where the GPU has no memory block (CPU side of the pool only). `off` keeps every pool's memory. |
+| `zram_hot_backoff` | `off`, `on` | When on, RAM compression keeps a chunk the game brings back again out for longer each time instead of letting all hot chunks return together each `ZRAM_HOT_LAPS`. |
+| `memory_pack_steady` | `0`, to 1024 (MiB) | Below that much free memory, packing goes on between the reclaim passes for as long as it finds cold chunks, with at most one pause of some 2.5 ms in a frame. Without it, one stage runs every 2 s and packs 8 to 9 MiB. |
+| `memory_pack_card` | `0`, 64 to 1024 (MiB) | Packed chunks are also written to `sdmc:/switch/ounce2nx/memory-pack.bin`, a file of that size, while the game plays. Chunks that do not compress go there whole, as long as an eighth of the file is free for the others; without this key they stay in memory. When less than 256 MiB is free, or a map finds no memory, the RAM copies go at once. A chunk that is needed again is read back from the card and checked against its hash. At boot a pattern is written and read back; if it comes back wrong, the card is not used. Then a few chunks go the whole way to the card and back through the exception entry (see `memory_oom_wait`). At 0 the file of an earlier run is deleted. |
+| `memory_pack_card_below` | `0`, 96 to 1024 (MiB) | In play, the file of `memory_pack_card` is written, and the RAM copies go, only while less than this is free, up to 64 MiB above it. While a scene loads or a map finds no memory, the limits of `memory_pack_card` hold. At 0 the file is written ahead of need all the time; a slow write then holds up the game's own reads from the card (3.6 s in EVT174). |
+| `memory_pack_burst` | `off`, `on` | While the free memory falls fast below 256 MiB, or a map found none, packing goes on without rests and takes a chunk as cold after 1 to 2 s instead of 5. A chunk that came back waits 6 s for each time it did, instead of 30 s or more. |
+| `memory_oom_wait` | `0`, to 120 (seconds) | How long a thread that finds no memory waits for some to be given back. It waits outside the exception, so it holds up no other thread's fault. At 0 it waits 2 s inside it, and then the game crashes. With this or `memory_pack_card` on, a boot self-test sends faults through that path. If it finds something wrong, both are off for the run. If a start dies in it, the file `sdmc:/switch/ounce2nx/memory-pack.test` stays, and later starts of the same build leave both off; delete the file to test again. |
+| `memory_game_budget_mib` | `0`, 512 to 16384 | What the game may map itself before it is told that no memory is free. A game that keeps old scenes until little is free then drops them in time. Nothing is refused, and it starts once the game has mapped 256 MiB, after it sized its heaps. Without it, what is packed or given back looks free to the game (EVT172 ran out of memory that way). |
+| `gpu_mesh_thin` | a number n from 2 to 255, then mesh shader keys (16 hex digits); lines add up, 64 keys at most | The listed mesh shaders draw one of every n of their mesh workgroups: the runtime gives 256 / n in mesh parameter 7 (bits 8-15) and the mesh wrapper (`tools/shaders/o2n_mesh.py`) runs the body only where the low byte of a hash of the workgroup (its task and its number among the task's, or its number in the draw) is below it. The others draw nothing. Sparser grass, leaves or rain for less GPU time; a shader and its depth twin need the same n, or the pre-pass leaves holes. Only modules built since EVT192 read it (`tools/shaders/o2n_shbuild.py` builds them). Zelda: EVT192. |
+| `gpu_skip_shadow` | `off`, `on`, or up to 4 sizes (64 to 8192) | Leaves out every draw and mesh draw into a depth-only render target that is square and of one of the sizes given (`on`: 512 pixels or more on a side): a shadow map. The game's clears of it still run, so nothing is in shadow. Zelda's shadow maps are 1000x1000; with `on` (EVT196) its square 1600x1600 and 512 to 518 depth targets went too, and water and trees went missing, so its profile gives `1000` (EVT197). Its 256x144 and 284x160 depth passes are not square and stay. Most shadow casters use the shaders that also draw the scene, so `gpu_skip` cannot leave out their shadows alone. The log counts what was left out on each frame pacing report. Zelda: EVT196. |
+| `gpu_skip` | shader keys, 16 hex digits, up to 64 over several lines | Leaves out every draw, dispatch and (since EVT183) mesh draw whose shaders include one of these; a mesh draw is matched by its mesh or task shader. Upstream made it a diagnostic; Zelda uses it to leave out its plants (EVT183). The log counts what was left out on each frame pacing report. |
+| `memory_used_trim_mib` | `0`, 0 to 64 | With lazy memory, the used and total memory the game is told of are lowered by that many MiB; the free memory it sees stays the same. Historically EVT182 needed a trim after upstream 0.1.5 held more runtime memory; since EVT199 the runtime notes its own use before the game loads (`o2n_gate_note_own_use`) and OOT profile uses 0. |
+| `memory_reserve_mib` | `0`, to 256 | Holds that much from the first frame on. When a map finds no memory, 16 MiB of it goes back at once, before any reclaim pass. |
+| `memory_backoff_ms` | `0`, to 60000 | Stops packing, and the graphics service's own reclaim passes, for that long after they find under 1 MiB. Those passes are also what makes room: with 2000, Zelda ran out of memory (EVT158). |
+| `gpu_map_headroom_mib`, `gpu_map_small_headroom_mib` | `128`, 0 to 1024 | The memory left free for the game when lazy memory is mapped for the GPU, for any map and for maps of 1 MiB or less. Lower values take the room packing needs (EVT158). |
+| `gpu_map_quick` | `off`, `on` | A GPU map of new lazy memory at most a quarter of the map headroom that fits above the 4 MiB floor is mapped immediately instead of after the service thread's reclaim pass and up to 100 ms of waits (`o2n/gpumap.h`). Larger blocks or blocks below the floor still wait. OOT profile: `on` (audit 2026-12-19; console validation pending). |
+| `memory_wait_wake` | `off`, `on` | A game thread whose map failed for lack of memory is woken as soon as a reclaim pass gives memory back instead of sleeping 5 ms between tries; it also wakes the supervisor at once instead of at its next round (100 ms without diagnostics). Kept `off` in the OOT profile (an early woken thread can hold up others; candidate for isolated testing). |
+| `reclaim_urgent_below_mib` | `0`, 0 to 1024 | Below this much free memory, a reclaim pass that no thread is waiting for runs in urgent form. 0: only passes for a thread waiting for memory or a failed map run urgent (`o2n/rpace.h`). |
+| `shader_prefetch_mib` | `0`, 0 to 64 | How much shader data the prefetch thread keeps read ahead (0: 8 MiB in at most 512 entries). Max 64 MiB uses up to 4096 entries; with 64 the runtime evicts the oldest ready entry when the runtime heap lacks room instead of abandoning a new read. OOT profile: 64. |
+| `gpu_map_buffer_headroom_mib` | `0`, to 1024 | A buffer whose 2 MiB window finds no room gets a block over its own 256 KiB grains while that many MiB stay free (256 blocks at most). Without it, such a buffer reads a stand-in block. |
+| `gpu_pool_parts` | none, 16 to 4096 (MiB) | A lazy memory pool of at least this size whose address the game asks for gets GPU blocks only where it is used, not one over the whole pool. |
+| `gpu_pool_share_kib` | `0`, 128 to 4096 (a power of two) | Pools of 64 KiB or less share one GPU block per aligned window of that size. Each block takes about 1 ms to make and some 1.5 KiB of the GPU driver's memory. |
+| `gpu_cached_pools` | `uncached`, `cached` | How the CPU sees the GPU blocks over the game's CPU-cached pools. |
+| `gpu_readback_cached` | `off`, `on` | A CPU-cached pool filled by one texture copy (1 MiB or more) becomes cached for the CPU once the thread that made the copy has waited for the queue. For games that make a pool for each picture they read back: Zelda packs its save picture from one (EVT168). |
+
+## Order of the GPU's work
+
+The Switch 2's driver orders some work that deko3d lets overlap. Each of
+these waits costs time.
+
+| Key | Values | What it does |
+|---|---|---|
+| `gpu_compute_wait` | `off`, `on`, `alternate`, `draws` | A draw, dispatch, event signal or fence waits for the compute work before it when no barrier of the game's did. `draws` leaves dispatches out: `on` took Zelda's frames from about 50 to 110 ms (EVT135). |
+| `gpu_cond_wait` | `off`, `on`, `needed`, `stores` | The first draw or clear under a condition of the game's (conditional rendering) waits for the work before it, so the counters it compares have landed. `needed`: only when they may have been written since the last full wait. `stores`: also after draws whose shaders store to memory. |
+| `gpu_copy_sync` | `off`, `on` | Each run of copies on the copy engine is fenced against the 3D engine. Without it, a copy can land late, under a draw that reads it (EVT141). |
+| `gpu_barrier_l2` | `off`, `on`, `alternate` | Whether a game barrier that invalidates texture or shader caches also flushes the GPU's L2 cache. |
+| `gpu_async_submit` | `on`, `off` | Whether the game's submits return once queued, or wait until the graphics thread has run them. |
+| `caller_priority` | `current`, `own` | The priority a game thread gets back after it waited for the graphics thread, during which it runs a step higher. `current`: the one it ran at when the wait began. If that was another thread's (a lock both use), it stays for good, and low workers climb to the frame threads' priority. `own`: the one the game gave it (EVT168). |
+| `gpu_present_wait` | `service`, `game` | Who waits for the display. `service`: the graphics service thread waits for a swapchain image at each present and queued work waits with it; game window textures are free immediately. `game`: a present without a free image waits while later work runs, and the game waits for its window texture (console behavior). |
+| `gpu_serialize` | `off`, `lists`, `calls`, `queues`, `kick`, `own` | Diagnostic serialization: `lists` waits for GPU after each list sent; `calls` before each queued non-submit/fence/wait/present call when work was sent; `queues`/`kick` serialize across queues; `own` waits for the queue's own earlier work before each list. |
+| `gpu_l2_wait` | `off`, `barriers`, `lists` | Bit 1: SetReference before each L2 cache flush inside a list (Switch 1 driver behavior; deko3d sends flush alone). Bit 2: also at end of each list and before a lone fence. |
+| `gpu_list_split` | `on`, `off` | Diagnostic (default on = split lists): off sends each game submit as one list unless it exceeds half the command ring. |
+| `gpu_kick_split` | `off`, `on` | On: the GPU driver gets a queue's command entries in parts of 512 instead of libnx gathering up to 2040 at a time. |
+| `gpu_dry_fence` | `on`, `off` | On (default): an early list goes sooner only on the list's progress report, not on its fence (`ring_dry`). Off: wait for the fence too. |
+| `gpu_replay_rare` | `on`, `off` | On (default): replayed records check rare flags only when one is set. Off: run rare-flag checks on every replayed record. |
+| `gpu_target_barrier` | `on`, `off`, `alternate` | Inserts a barrier when the game changes render targets after drawing without a barrier between. Default `on`; OOT profile sets `off` (EVT191). `alternate` toggles per frame pacing summary. |
+| `lock_spin` | `off`, `on`, `alternate` | Whether the call gate, before the kernel wait for a game lock (`svcArbitrateLock`), checks the lock word for a few microseconds in case its owner frees it (`o2n/lockspin.h`). Off by default. |
+| `gpu_frame_ahead` | `off`, `on`, `alternate` | Answers the game's frame-fence wait once the service thread handed that frame's work to the GPU and the GPU passed the previous frame, letting the game build the next frame while the GPU draws the current one (max one frame ahead). Only safe for games that keep two frames' data apart. See `docs/architecture.md` ("Frame ahead"). |
+| `gpu_sync_ahead` | `off`, `on`, `alternate` | Answers a sync wait made by a non-shown frame on a fence queued by a shown frame once the service thread submitted that fence. Only safe when non-shown frames write nothing the GPU still reads. See `docs/architecture.md` ("Sync waits answered ahead"). |
+| `nvn_command_ask` | `driver`, `remember`, `spill`, `alternate` | What the recorder asks a game's command-memory callback for: what the Switch 2 driver asks (`driver`), what the last round wrote (`remember`), runtime-owned memory for reused finalized command buffers (`spill`), or alternating between spill and driver. |
+
+## Mesh shaders
+
+The Switch 1's GPU has no mesh stage: mesh and task shaders run as compute.
+The first two need a pack built by `tools/shaders/o2n_meshbuild.py`.
+
+| Key | Values | What it does |
+|---|---|---|
+| `gpu_mesh_task_args` | `off`, `on` | The task shader's last workgroup writes the arguments of the mesh dispatch and draw, which drops a small dispatch and a wait for each draw. With a pack from before EVT130, task-fed draws draw nothing. |
+| `gpu_mesh_indexed` | `off`, `on` | Mesh triangles are drawn with an index buffer, so the vertex shader runs about once a vertex. Needs a pack built with `--indexed-vs`; other shaders stay unindexed. |
+| `gpu_mesh_cond` | `off`, `on` | A task-fed mesh draw that the game's condition rejects launches no mesh workgroups; without it, only the last draw is skipped. Needs `gpu_mesh_task_args`. |
+| `gpu_mesh_batch` | `off`, `on`, `alternate` | The compute steps of consecutive mesh draws run together, ahead of the draws: all tasks, one wait, all mesh workgroups, one wait. Without it, each draw waits for the GPU to go idle three or four times. A batch ends at anything that could write what the steps read: a barrier, a dispatch, a copy, a uniform update, new render targets, a draw that stores to memory, a condition whose counters were reported inside the batch. Task-fed draws need `gpu_mesh_task_args`. The log gives the batches' sizes, what ended them, and the GPU time of each step in and out of them (EVT168). |
+| `gpu_mesh_batch_tasks` | shader keys, 32 at most | The task shaders that launch at most one mesh workgroup a thread. Their batched draws take that much of the mesh ring, others half of it. The log names a listed one that launches more. |
+| `gpu_mesh_hidden` | `off`, `on`, `alternate` | The listed mesh shaders work out light and texture coordinates only for vertices of triangles that may show a pixel, in draws that test for equal depth and write none. The runtime copies the depth buffer once for them; a hidden vertex goes outside the screen. Needs a pack with those shaders built by `o2n_meshbuild.py --skip-hidden=<list>`; others ignore it. The log counts the draws and the copies (EVT177). |
+| `gpu_mesh_hidden_shaders` | shader keys, 32 at most | The mesh shaders `gpu_mesh_hidden` is for. |
+| `gpu_mesh_light` | `off`, `on`, `alternate` | With `gpu_mesh_hidden`: its mesh shaders only note the vertices that are seen, and a second dispatch works out the light of those alone. The GPU runs 32 threads together, so in one step each group waits for its slowest. Needs a fix pack built with `o2n_meshbuild.py --light-step` (EVT178); **never turn it on with an older one**. `alternate` switches with every summary in the log, which tells the two apart (EVT179). |
+| `tex_bind_convert` | `off`, `on` | Textures the game writes itself after setting them up, and never reports with a flush, are put in the Switch 1's byte order when a command binds them. Without it their picture comes out in stripes (found by WhiteCoreWebUI in this port's forest, EVT178). |
+| `gpu_mesh_cull` | `off`, `on` | A small shader after each mesh dispatch drops primitives with a vertex at an all-zero or not finite position. The log counts them for each mesh shader. |
+
+## Draws, clears and caches
+
+| Key | Values | What it does |
+|---|---|---|
+| `gpu_zcull` | `on`, `off` | The GPU's coarse depth culling by screen tile. It does not see what the copy engine writes into a depth target (EVT129). |
+| `gpu_depth_equal` | `equal`, `lequal` | The test of draws that test depth equal without writing it. `lequal` drew geometry the game keeps out (EVT144). |
+| `gpu_clear_skip` | `on`, `off`, `alternate` | Leaves out a clear that repeats the last one exactly. |
+| `gpu_clear_known` | `off`, `probe`, `on` | A clear under a condition on a flag that the same submit already reported 0 is known not to run. `on` sends nothing for it. `probe` leaves the clear out and still sends its condition, so `gpu_black_watch` can tell whether the GPU would have run it. |
+| `gpu_bind_cache` | `off`, `on`, `alternate` | A draw sends only the bindings that changed. |
+| `gpu_data_invalidate` | `off`, `on`, `alternate` | The runtime's own shader cache invalidations keep the instruction cache, unless shader code was uploaded since the queue's last full one. |
+| `gpu_tiled_cache` | `off`, `on`, `alternate` | Whether the game's tiled cache calls reach the GPU. |
+| `gpu_uncached_pools` | `uncached`, `cached` | How GPU blocks over the game's GPU-uncached memory pools are mapped: `uncached` bypasses the GPU L2 cache as requested; `cached` maps through L2 (GPU flush/invalidate happens at queue flush). |
+| `nvn_discard_pool` | `0`, pool slot `1..7` | Diagnostic: in the given NVN pool, non-render-target textures get no GPU memory and lazy memory outside GPU blocks may be given back when low, so loading cannot run out on that pool. |
+| `gpu_max_anisotropy` | none, `1`, `2`, `4`, `8`, `16` | The most anisotropic filtering a sampler gets. It can follow an option: `@<option> 4`. |
+| `gpu_light_cap` | `off`, `count`, 1 to 64, `<n> alternate` | The most clustered lights a pixel takes in Zelda's light loop; lights past it go dark where more overlap. `count` changes nothing and logs how many lights the clusters hold, once a summary. |
+| `gpu_ordered_dither` | `keep`, `flat` | Whether dither tables in the shaders stay, or fades switch at half opacity. |
+| `gpu_fog_grid` | `off`, 50 to 90 (per cent), `alternate` | Zelda fills three-dimensional fog textures on its compute queue every frame, over a grid whose scale is in two of its constant buffers. This writes a smaller scale into both, that percentage of the game's each way; the shaders, dispatches and textures stay as they are. At 70, the fog passes work on a third of the cells. `alternate`: 70 and the game's own grid in turns. If the two buffers do not agree, the game's own grid stays. |
+| `gpu_flow_half` | `off`, `on`, `quarter` | Zelda moves a map of low mist around the player every frame. Five of its compute passes make the mist's velocity, which is never seen itself; `on` runs them in every other frame, `quarter` in one frame of four. The passes that make the visible map run in every frame. |
+
+## What the game is told
+
+| Key | Values | What it does |
+|---|---|---|
+| `game_mode` | `console`, `handheld` | `handheld`: the game keeps its handheld settings when docked too. The runtime's own picture and the clocks still follow the console. |
+| `gpu_probe_every` | `1`, to 60, above 1 also followed by `alternate` | The game draws a face of its environment map (the scene around the camera, for reflections and ambient light) in one frame of that many, so the light follows later. A whole map at a scene change stays. Needs a `cube_faces` line ([profile.md](profile.md#how-often-an-environment-map-is-drawn)). |
+| `gpu_timestamps` | `ns`, `raw` | The unit of the timestamps in the game's GPU reports: nanoseconds, or the Switch 1's own 614.4 ticks a microsecond. |
+
+## Diagnostics
+
+| Key | Values | What it does |
+|---|---|---|
+| `gpu_trails` | `on`, `off`, `mesh` | GPU timestamps around every dispatch of the compute queues and after every step of a mesh draw, for the stall report. The compute part makes each dispatch run alone; `mesh` keeps only the mesh part, which waits for nothing. |
+| `gpu_black_watch` | `off`, `on` | Reads every frame back at 16x9 in nine places, from the scene to the screen, without waiting. The log names the first place that turned dark. |
+| `gpu_queue_times` | `off`, `on` | In the timed frames, GPU timestamps on every queue: the log says what filled each pass (draws, copies, waits, or another queue's turn) and what each of the compute queue's effects took. |
+| `gpu_draw_timing` | `off`, `on` | One frame in 150 is timed draw by draw, and each summary lists the shader pairs and the passes by GPU time, with vertices, pixels and the draws behind a wait; mesh draws apart. Those frames run slower. |
+| `gpu_bisect`, `gpu_bisect_ms` | shader keys, a phase's length | Leaves out the draws of the listed shaders in phases, to find which one draws something wrong. |
+
+## Profiles, shaders, scene and presentation
+
+These keys configure profile-driven hooks, shader swaps, scene resolution and
+upscaling:
+
+| Key | Values | What it does |
+|---|---|---|
+| `game_log` | `<module>+0x<offset> 0x<first word> [note]` | Captures the game's own debug print at the watched function (`o2n/gamelog.h`). |
+| `probe` / `probe_if` | probe expressions | Diagnostic memory probes logged in frame pacing/stall reports (`probe_values` logs each seen value once). |
+| `present_gate` | `<module>+0x<offset> 0x<word there> w<n> [max<k>] [note]` | Instruction storing the game's decision whether a frame is shown; runtime sets that register before it runs; `max<k>` controls maximum skipped frames. |
+| `present_gate_keep` | shader keys (up to limit) | With `present_gate`, non-shown frames keep only matching compute shaders, draws using matching vertex/fragment shaders (without clears), copies, sync and state; requires `present_gate`. |
+| `frame_steps` | `<module>+0x<offset> 0x<word> x<n> [max<k>]` | Runs several game logic steps per presented frame below the game's native rate. Requires a game-code hook and can change game logic; no profile currently uses it. |
+| `scene_gpu_time` | `<module>+0x<offset> 0x<word> x<n> [over/under/hold ...] [note]` | Instruction of the game's dynamic-resolution controller that reads frame GPU time in ns from `x<n>`; runtime supplies the last shown frame's GPU time for a 60 Hz budget. |
+| `scene_aim` | `50..100` percent (default 100) | Share of each frame the game's resolution controller may fill; budget is frame time at fps limit × this share. |
+| `shader_swap` | `[@<option>] <key> <key> [note]` | Loads the game's shader with the first key as the pack module with the second key (replacement built for the game). Optional `@option` scopes it to an option. |
+| `shader_depth_off` | `[@<option>] <key> [note]` | Loads the game's pixel shader as if it did not write depth (keeps triangle depth so early-Z can work); usually scoped with `@<option>`. |
+| `scene_upscale` | `on` | The game stretches its scene to the picture in its own pass; the runtime upscaler named by the upscale option (`<group>:sharp`, `<group>:fsr1`) runs there. |
+| `upscale_always` | `on` | The game draws its scene below the picture and upscales at every render size, including full size; render resolution follows the upscaling choice. |
+| `stall_samples` | `<s1> <s2>` (seconds, 5..3600, `0 0` default) | Times after the game's first frame at which the stall report samples a still-presenting game (defaults 60 and 150). |
+| `zalias_probe` | `off`, `on` | Boot diagnostic testing code-memory aliases of lazy heap chunks (`o2n/zalias_probe.h`). |
+| `gpu_marks` | `off`, `on` | Diagnostic GPU timestamp before each draw/dispatch, named in GPU fault reports. |
+| `gpu_passthrough_test` | `off`, `on` (default off) | Runs the boot GPU benchmark and hardware pass-through geometry shader test. |
+| `gpu_readback` | `off`, `on` (diagnostic; default off) | Copies frame regions back for diagnostics; adds runtime copies into game lists and can slow/stop the GPU. |

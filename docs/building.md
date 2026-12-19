@@ -1,0 +1,128 @@
+# Building
+
+> **OOTR2NX portable package:** this repository is bundled at
+> `OOTR2NX-Portable\OOTR2NX\payload\OOTR2NX-main`. The OOTR2NX application
+> uses it automatically and rebuilds the runtime/NSP on demand; no repository
+> path is needed. Package documentation is at the portable package root
+> (`README.txt`, `COMPLETE-GUIDE.md`, `COMPLETE-TUTORIAL.md`). On Windows, the
+> runtime can be rebuilt from MSYS2 without WSL using devkitPro's
+> `aarch64-none-elf-gcc`; set `DEVKITPRO`, `DEVKITARM`, `DEVKITA64` and run
+> `make -C app FRONT=game`. See [README.md](README.md) for the documentation index and [architecture.md](architecture.md) for the system overview.
+
+## Prerequisites
+
+- Linux x86-64.
+- [devkitPro](https://devkitpro.org/) at `/opt/devkitpro` with devkitA64,
+  libnx, deko3d, uam, switch-glm and switch-tools.
+- `make`, `git`, `patch`, `curl`, `sha256sum`, `python3` (with `venv`), a C
+  and C++ compiler, `cmake` and `ninja`.
+- For the shader tools: `meson`, `bison`, `flex`, Python's `mako` module and
+  the .NET 10 SDK.
+- For the desktop app: a C++17 compiler and SDL2 with its development files.
+- For `make game`: your own console's keyset.
+
+## First setup
+
+```bash
+./scripts/bootstrap.sh
+source scripts/env.sh
+```
+
+`bootstrap.sh` checks the toolchain, writes `.env` from `.env.example`,
+builds hacBrewPack and fetches borealis into `external/`, and builds the
+runtime and the settings app. Install the shader tools' prerequisites
+first: the runtime's upscalers are compiled with Ounce2NX's uam, and
+without it they stay off. Then edit `.env`:
+
+| Variable | Meaning |
+|---|---|
+| `O2N_KEYS` | your keyset (default `~/.switch/prod.keys`) |
+| `O2N_VIA` | how `sdftp.py` reaches the SD card: `ftp` (default), `usb` or a card folder |
+| `O2N_FTP_HOST`, `O2N_FTP_PORT`, `O2N_FTP_USER`, `O2N_FTP_PASS` | the console's FTP server |
+| `O2N_OUTPUT` | a folder for titles and shader packs, outside the checkout |
+
+## Build targets
+
+| Command | Result |
+|---|---|
+| `make` | `build/o2n-game.nso` (the runtime) and `build/Ounce2NX.nro` (the settings app). The runtime's log names it by its build ID, so titles need building again only when its code changed |
+| `make shader-tools` | uam with Ounce2NX's patch, the shader translator and the extractor's Python, under `external/` |
+| `make gui` | the desktop app, `build/gui/ounce2nx-gui` |
+| `make romfs-tools` | `build/host/o2n_romfs_image`, the RomFS image writer for large games ([romfs.md](romfs.md); needs a C compiler) |
+| `make game PROFILE=games/<folder>` | one game's title, `build/games/<Name>.nsp` |
+| `make check-cave` | checks that a profile's cave code (`games/*/asm`) matches its patch files |
+| `make check-public` | checks the tree for keys, game files and local paths |
+| `make clean` | removes build output |
+
+Downloads, all into `external/`: borealis and hacBrewPack at fixed commits,
+Mbed TLS 2.16.12, portable-file-dialogs and the IBM Plex fonts (checked
+against their hashes), the uam source, the translator's NuGet packages, and
+the Python packages in `tools/shaders/requirements.txt`. No game data, keys
+or firmware.
+
+## Release builds
+
+```bash
+make
+O2N_XLATE_SELF_CONTAINED=1 make shader-tools
+python3 scripts/build-toolkit.py --out dist
+scripts/build-appimage.sh
+scripts/test-appimage.sh dist/Ounce2NX-x86_64.AppImage
+```
+
+`build-toolkit.py` packs the prebuilt tools, `build-appimage.sh` the
+AppImage, and `test-appimage.sh` checks it with no tools on the PATH.
+`build-appimage.sh` also needs `mksquashfs` and the development files SDL2
+needs for X11, Wayland and OpenGL (its header lists them).
+
+A release must be built on a system as old as Ubuntu 22.04: newer glibc
+versions are refused. The release workflow does this on GitHub Actions
+([gui.md](gui.md#prebuilt-tools)). For a local test on a newer system, add
+`--allow-libs` to `build-toolkit.py` and `build-appimage.sh`.
+
+Release builds need a git checkout (a clone, not a downloaded archive):
+the toolkit and the AppImage are made for the commit checked out. Without
+a GitHub `origin` remote, set `O2N_APPIMAGE_REPO=<owner>/<repo>` first: the
+AppImage records it as the repository its source comes from.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `Please set DEVKITPRO` | `source scripts/env.sh` |
+| deko3d or uam not found | install the devkitPro packages `deko3d` and `uam` |
+| `glm/vec2.hpp: No such file or directory` | install the devkitPro package `switch-glm` (a glm installed for the host does not reach the Switch compiler) |
+| `make game` says keys are missing | set `O2N_KEYS` to your keyset |
+| `hacbrewpack not found` | run `scripts/build-hacbrewpack.sh` |
+| The install stays at "checking" | the console lacks signature patches |
+| "No game files for this title" | copy the game (`sdftp.py push-game`) |
+
+## Host compatibility tests
+
+With Unicorn in a Python environment, `python3 -m unittest discover -s tests`
+executes generated CASP and PACGA stubs over register aliases, SP and NZCV.
+The Python tests also cover ZBIC preparation, shader dictionaries, the
+compact global-memory table, pack bindings and buffer lifetime. The lifetime
+test needs a host C compiler with AddressSanitizer and UndefinedBehaviorSanitizer.
+When `external/bin/o2n-uam` exists, compiler integration tests check that raw
+global operations survive optimization and retain both address words.
+
+For ARMv8.0 execution and atomic contention tests, install an AArch64 Linux
+cross compiler and qemu-user, then run:
+
+```bash
+aarch64-linux-gnu-gcc -O2 -march=armv8-a -static -pthread -I include \
+  tests/rewrite_casp_aarch64.c src/runtime/rewrite.c src/common/util.c -o /tmp/o2n-casp
+qemu-aarch64 -cpu cortex-a57 /tmp/o2n-casp
+aarch64-linux-gnu-gcc -O2 -march=armv8-a -mgeneral-regs-only -static -I include \
+  tests/rewrite_pacga_aarch64.c src/runtime/rewrite.c src/runtime/pacga.c \
+  src/common/util.c -o /tmp/o2n-pacga
+qemu-aarch64 -cpu cortex-a57 /tmp/o2n-pacga
+```
+
+PACGA uses an implementation-defined generic authenticator (SipHash-2-4,
+upper 32 bits) with a per-process key installed before game threads start.
+This preserves the SDK's context-integrity comparisons across threads and
+fibres; it does not reproduce the Switch 2 hardware key or its signatures.
+The helper is built with `-mgeneral-regs-only` so a rewritten instruction
+does not clobber the game's SIMD/FP state.
