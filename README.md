@@ -3,6 +3,7 @@
   <h1>OOTR2NX</h1>
   <p><strong>Portable Ounce2NX fork for running <em>Zelda: Ocarina of Time</em> (Switch 2) on a Switch 1</strong></p>
   <p>
+    <a href="https://github.com/nicoleroux35/OOTR2NX/releases">Releases</a> ·
     <a href="docs/README.md">Documentation</a> ·
     <a href="https://nicoleroux35.github.io/OOTR2NX/demo.html">▶ Watch demo</a> ·
     <a href="docs/audit-2026-12-19.md">Performance audit</a> ·
